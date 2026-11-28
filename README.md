@@ -1,67 +1,106 @@
 # Hermes
 
-A local, multi-agent desktop application I design and build — a runtime that coordinates several cooperating agents under one control layer, with its own persistent memory and human-in-the-loop approvals.
+A local, multi-agent system I design and build — an "agentic mesh" that runs cooperating specialist agents through a governed workflow, with a human-in-the-loop approval gate before anything leaves the system. Built on the Nous Research Hermes agent runtime with a custom governance and control layer.
 
 ## Architecture
 
-Hermes is organized in four layers: a control dashboard the operator works from, an orchestration runtime, a network of specialized agents, and a shared memory store that every agent reads from and writes to.
+A run moves through six lanes in order — **Goal → Governance → Orchestration → Specialists → Verify → Human** — and only the agents a run needs take part.
 
 ```mermaid
 flowchart TB
-    User["Victor (operator)"]
+    Victor(["Victor - goal and owner"])
+    Policy["Policy Gate - governance"]
 
-    subgraph Dashboard["Agentic Control Dashboard"]
-        Network["Agent network view"]
-        Approvals["Approvals - human in the loop"]
-        Activity["Activity log"]
+    subgraph Orchestration
+        Hermes["Hermes (supervisor)"]
+        Athena["Athena (planner)"]
     end
 
-    Runtime["Mission Control runtime - orchestrator"]
-
-    subgraph Agents["Agent network"]
-        Writer["Writing bot - style-aware drafting"]
-        Memory["Memory bot - durable-memory curator"]
-        Reviewer["Reviewer bot - evidence, policy, completion"]
+    subgraph Specialists
+        Mercury["Mercury - triage"]
+        Calliope["Calliope - writer"]
+        Agora["Agora - signal rank"]
+        Scout["Scout - research"]
+        Chronos["Chronos - calendar"]
+        Iris["Iris - campaigns"]
+        Muse["Muse - media"]
+        Mnemosyne["Mnemosyne - memory"]
+        Forge["Forge - connectors / execution"]
     end
 
-    Wiki[("Memory Wiki - durable memory + activity log")]
+    Argus["Argus - reviewer"]
+    Approve{"Human approval"}
+    Ext["External connectors"]
+    Wiki[("Memory Wiki / system of record")]
 
-    User <--> Dashboard
-    Dashboard <--> Runtime
-    Runtime --> Writer
-    Runtime --> Memory
-    Runtime --> Reviewer
-    Writer <--> Wiki
-    Memory <--> Wiki
-    Reviewer <--> Wiki
-    Approvals -. gates actions .-> Runtime
-    Activity --- Wiki
+    Victor --> Policy
+    Policy --> Orchestration
+    Orchestration --> Specialists
+    Specialists --> Argus
+    Argus -->|pass| Approve
+    Argus -->|reject| Orchestration
+    Approve -->|approved| Forge
+    Forge --> Ext
+    Orchestration <--> Wiki
+    Specialists <--> Wiki
 ```
 
-### Layers
+## Control plane
 
-**Agentic Control Dashboard** — the operator's control surface: the agent network, an approval step for every consequential action, and a live activity log drawn from the Memory Wiki.
+Three services run the system:
 
-**Mission Control runtime** — the orchestration layer that coordinates the agents, routes work between them, and enforces the approval gate before any action with real-world effect is carried out.
+| Component | Role |
+| --- | --- |
+| **Core Gateway** | The base agent runtime (Nous Research Hermes) — profiles, memory, sessions. |
+| **Agentic Control** | Runs the governed graph and executes approvals inline; the operator's control surface. |
+| **Mission Control** | The dashboard and read model — Run / Fleet / Summary views over a live snapshot, plus the Memory Wiki. |
 
-**Agent network** — specialized agents, each with a defined role:
+## The agent mesh
 
-- **Writing bot** — drafts in the operator's own writing style.
-- **Memory bot** — the reserved curator for approved, durable memory; only approved information reaches the Memory Wiki.
-- **Reviewer bot** — independently checks evidence, policy compliance, and completion criteria before work is considered done.
+Twelve model-driven agents, grouped into lanes by role:
 
-**Memory Wiki** — the persistent backbone: durable memory and the activity log that every agent reads from and writes to, so context and history survive across sessions.
+| Agent | Lane | Role |
+| --- | --- | --- |
+| **Hermes** | Orchestration | Supervisor — plans the run and makes the recovery decision after any failure. |
+| **Athena** | Orchestration | Planner. |
+| **Mercury** | Specialist | Triage and classification of inbound evidence. |
+| **Calliope** | Specialist | Writer — drafts replies and reports in the operator's voice. |
+| **Forge** | Specialist | Connector / execution — the only agent that calls external tools, and only after approval. |
+| **Agora** | Specialist | Signal ranking. |
+| **Scout** | Specialist | Public-source research. |
+| **Chronos** | Specialist | Calendar and availability. |
+| **Iris** | Specialist | Campaign planning. |
+| **Muse** | Specialist | Media assets. |
+| **Mnemosyne** | Specialist | Memory curator — reserved for approved, durable memory. |
+| **Argus** | Verify | Independent reviewer — checks evidence, policy compliance, and completion; can reject and trigger a bounded revision loop. |
+| **Policy Gate** | Governance | System actor — applies business rules and requires explicit approval before any external output. |
 
-### Principles
+## Governed execution and approval
 
-- **Local-first** — runs as a desktop application on the operator's own machine.
-- **Human-in-the-loop** — consequential actions require explicit approval before execution.
-- **Independent review** — a dedicated reviewer checks work against evidence, policy, and completion criteria rather than trusting it by default.
-- **Curated, durable memory** — only approved information becomes durable memory, kept in the Memory Wiki.
+Every external action passes through an exact-approval gate. An approval is bound to **one tool, one operation, and one set of arguments** — it can't be reused or redirected, it is single-use, and a connector timeout is quarantined rather than silently retried. Nothing reaches the outside world — an email, a post, a calendar event — until a human approves it, and the approval only unlocks the exact action it was issued for.
+
+## Recovery and governance
+
+After any failure, the supervisor (**Hermes**) decides the next step — retry, retry with the failure reason attached, continue without an optional agent, or stop safely — always bounded by the **Policy Gate** and informed by a recovery-memory record of what was tried before and how it turned out. The operator is escalated to only when a necessary outside action is required. Memory only ranks the options the Policy Gate already allows; it never widens the system's authority.
+
+## Memory and model
+
+A shared system-of-record holds every run, action, approval, and event. The **Memory Wiki** holds durable knowledge and the activity log that agents read from and write to. All agents run on a single local open-weights model.
+
+## Use cases
+
+The system runs defined process types; each execution is a run tagged to one:
+
+| Use case | What it does | Agents |
+| --- | --- | --- |
+| **Play My Day** | Reads mail, drafts replies in the operator's voice, saves drafts and notifies — any outbound send gated behind approval. | Hermes, Athena, Mercury, Calliope, Forge, Chronos, Argus |
+| **Daily VaaS Reports** | Research, signal ranking, then Value-as-a-Service reports for delivery. | Agora, Argus, Calliope, Hermes, Mnemosyne, Scout |
+| **Signal Discovery** | Discovers and ranks public signals for a topic. | Forge, Hermes |
+| **IQNatura Campaigns** | Plans a governed marketing campaign — channels, content, media. | Argus, Calliope, Forge, Iris, Muse |
 
 ## Status
 
-In active development — the Agentic Control dashboard (agent network, approvals, wiki-backed activity log) is the current focus.
+In active development — running locally today, with a planned migration to a hosted deployment.
 
 ## About the code
 
